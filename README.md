@@ -7,7 +7,17 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-wishbox--birthday--card.vercel.app-ec4899?style=for-the-badge)](https://wishbox-birthday-card.vercel.app/)
 [![Vibe Coded](https://img.shields.io/badge/Vibe%20Coded-Google%20AI%20Studio%20%2B%20Gemini-4285F4?style=for-the-badge)](https://ai.studio)
 
-**[🎈 Live Demo](https://wishbox-birthday-card.vercel.app/)** · [Features](#features) · [Architecture & Flow](#how-it-works) · [Tech Stack](#tech-stack) · [Getting Started](#getting-started) · [Project Structure](#project-structure) · [Personalization](#personalization)
+<br />
+
+<img src="img/01-cover-desktop.png" alt="WishBox birthday card opening cover with animated cake, balloons, and floating controls" width="860" />
+
+<br />
+
+<sub>Opening celebration screen (<code>2400×1500</code> Retina HD): interactive cake, floating poppable balloons, confetti toss, and persistent Personalize/Music controls.</sub>
+
+<br /><br />
+
+**[🎈 Live Demo](https://wishbox-birthday-card.vercel.app/)** · [Features](#features) · [Screenshots](#screenshots) · [Architecture & Flow](#how-it-works) · [Tech Stack](#tech-stack) · [Getting Started](#getting-started) · [Project Structure](#project-structure) · [Personalization](#personalization)
 
 </div>
 
@@ -45,6 +55,15 @@ The app walks the recipient through a fixed sequence, with each screen a small s
 - **🎬 Smooth, physics-based transitions**, all screen transitions and micro-interactions (button presses, modal open/close, step changes) are animated using **Motion** (the modern successor to Framer Motion), giving the app a fluid, native-app feel rather than abrupt state changes.
 - **🎨 Personalization via in-app modal, URL, and build-time config**, the recipient name and sender signature can be customized live through the **Personalize** button in `HeaderControls` (which opens `PersonalizeModal` and keeps the URL synchronized via `history.replaceState`), shared through URL query parameters (`?to=Alex&from=With+love`), or baked in via `VITE_BIRTHDAY_*` environment variables and `src/config/birthdayConfig.ts`.
 - **🔇 Persistent audio controls**, a small floating header lets the visitor toggle background music on/off and mute all sound entirely, without interrupting the current screen or animation state.
+
+---
+
+## Screenshots
+
+| Make a Wish (Mic Blow Detection) | Gift Box Unwrap | The Letter & Confetti Finale |
+|:---:|:---:|:---:|
+| ![WishBox Make a Wish screen with lit birthday candle and mic option](img/02-make-a-wish.png) | ![WishBox animated gift box ready to unwrap](img/03-gift-box.png) | ![WishBox birthday letter screen with confetti finale and Read Aloud button](img/04-birthday-letter.png) |
+| Real microphone blow detection via Web Audio `AnalyserNode`, paired with a direct tap fallback. | Wrapped parcel with ribbon bow that unwraps into confetti bursts before advancing automatically. | Gradual paragraph-by-paragraph reveal with phrase-chunked `Read Aloud` narration and celebratory confetti. |
 
 ---
 
