@@ -7,7 +7,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-wishbox--birthday--card.vercel.app-ec4899?style=for-the-badge)](https://wishbox-birthday-card.vercel.app/)
 [![Vibe Coded](https://img.shields.io/badge/Vibe%20Coded-Google%20AI%20Studio%20%2B%20Gemini-4285F4?style=for-the-badge)](https://ai.studio)
 
-**[🎈 Live Demo](https://wishbox-birthday-card.vercel.app/)** · [Features](#features) · [Tech Stack](#tech-stack) · [Getting Started](#getting-started) · [Project Structure](#project-structure) · [How It Works](#how-it-works) · [Personalization](#personalization)
+**[🎈 Live Demo](https://wishbox-birthday-card.vercel.app/)** · [Features](#features) · [Architecture & Flow](#how-it-works) · [Tech Stack](#tech-stack) · [Getting Started](#getting-started) · [Project Structure](#project-structure) · [Personalization](#personalization)
 
 </div>
 
@@ -43,7 +43,7 @@ The app walks the recipient through a fixed sequence, with each screen a small s
 - **🗣️ Read-aloud letter narration**, the closing letter can be read aloud using the browser's native **Web Speech API** (`SpeechSynthesis`). Text is intelligently chunked into short, natural phrase-level segments (4 to 8 words) rather than whole paragraphs, which avoids a well-known Chrome bug where `speechSynthesis.resume()` silently fails after being paused for too long, and allows pause/resume to continue from the current phrase instead of restarting the whole paragraph.
 - **🎊 Canvas-based confetti & floating decorations**, celebratory bursts are rendered using the `canvas-confetti` library, layered with custom animated floating balloons and sparkle decorations that adapt in density depending on which screen is active (a denser celebration effect on the final Letter screen).
 - **🎬 Smooth, physics-based transitions**, all screen transitions and micro-interactions (button presses, modal open/close, step changes) are animated using **Motion** (the modern successor to Framer Motion), giving the app a fluid, native-app feel rather than abrupt state changes.
-- **🎨 Personalization via URL and build-time config**, the recipient name and sender signature can be set either through URL query parameters (`?to=Alex&from=With+love`) or through environment variables at build time, so a single deployed instance can be personalized without touching the app's source code. A `PersonalizeModal` component exists in the codebase for an in-app personalization UI, but it is not currently wired up to any button in the live app, so for now personalization has to be done via URL parameters or environment variables rather than an in-app control.
+- **🎨 Personalization via in-app modal, URL, and build-time config**, the recipient name and sender signature can be customized live through the **Personalize** button in `HeaderControls` (which opens `PersonalizeModal` and keeps the URL synchronized via `history.replaceState`), shared through URL query parameters (`?to=Alex&from=With+love`), or baked in via `VITE_BIRTHDAY_*` environment variables and `src/config/birthdayConfig.ts`.
 - **🔇 Persistent audio controls**, a small floating header lets the visitor toggle background music on/off and mute all sound entirely, without interrupting the current screen or animation state.
 
 ---
@@ -144,22 +144,100 @@ wishbox-birthday-card/
 
 ## How It Works
 
+### Component & Interactive State Flow
+
+```mermaid
+flowchart TB
+    App["App.tsx<br/>currentStep · letterContent<br/>isPersonalizeOpen · Audio State"]
+    Data["letterData.ts + birthdayConfig.ts<br/>URL Params → Env Vars → Defaults"]
+    Decor["FloatingDecorations.tsx<br/>normal / high Density"]
+    Header["HeaderControls.tsx<br/>Personalize · Music · Mute"]
+    Modal["PersonalizeModal.tsx<br/>Live Edit & history.replaceState"]
+    Cover["ScreenCover.tsx<br/>Step 1 · Opening Card"]
+    Wish["ScreenWish.tsx<br/>Step 2 · Candle & Auto-Next (2.8s)"]
+    Gift["ScreenGift.tsx<br/>Step 3 · Unwrap & Auto-Next (2.4s)"]
+    Letter["ScreenLetter.tsx<br/>Step 4 · Stagger Reveal (1.1s)"]
+    Mic["utils/microphone.ts<br/>BlowDetector (AnalyserNode)"]
+    Sound["utils/soundEngine.ts<br/>Web Audio Music Box & SFX"]
+    TTS["utils/ttsEngine.ts<br/>Phrase-Chunked SpeechSynthesis"]
+    Confetti["utils/confetti.ts<br/>canvas-confetti Presets"]
+
+    Data --> App
+    App --> Decor
+    App --> Header
+    App --> Modal
+    App --> Cover
+    App --> Wish
+    App --> Gift
+    App --> Letter
+
+    Header -->|"onOpenPersonalize"| App
+    Header -->|"onToggleMusic / onToggleMute"| App
+    Modal -->|"onSave"| App
+    Cover -->|"onStart"| App
+    Wish -->|"onWishCompleted"| App
+    Gift -->|"onGiftOpened"| App
+    Letter -->|"onReplay"| App
+
+    Wish --> Mic
+    Wish --> Sound
+    Wish --> Confetti
+    Gift --> Sound
+    Gift --> Confetti
+    Letter --> TTS
+    Letter --> Sound
+    Letter --> Confetti
+    App --> Sound
+```
+
+### Four-Screen Celebration, Mic & TTS Lifecycle
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant App as App.tsx
+    participant Screens as 4-Step Screens
+    participant Mic as BlowDetector (getUserMedia)
+    participant Audio as soundEngine / ttsEngine
+
+    App->>App: Load letterData (URL ?to/&from → env → BIRTHDAY_CONFIG)
+    User->>Screens: Open ScreenCover & tap Start
+    Screens->>App: onStart() → AnimatePresence (ScreenWish)
+    alt Microphone Enabled
+        User->>Mic: Enable mic & blow candle
+        Mic->>Mic: Low-freq energy > 85 for 4 frames
+        Mic-->>Screens: onBlowDetected() & stop stream
+    else Tap Fallback
+        User->>Screens: Click/tap candle directly
+    end
+    Screens->>Audio: playCandleBlowSFX() + vibrate + sparkle burst
+    Screens-->>App: Auto-advance after 2.8s → ScreenGift
+    User->>Screens: Tap gift box to unwrap
+    Screens->>Audio: playGiftUnwrapSFX() + confetti burst (450ms)
+    Screens-->>App: Auto-advance after 2.4s → ScreenLetter
+    Screens->>Audio: playConfettiFanfare() & reveal paragraphs (1.1s interval)
+    opt Read-Aloud Narration
+        User->>Audio: Play TTS (4–8 word segments via SpeechSynthesis)
+        Audio-->>Screens: Sync currentParagraphIndex to revealed text
+    end
+```
+
 ### Screen Flow
-`App.tsx` holds a single piece of state, `currentStep`, which drives which of the four screens is rendered (`cover → wish → gift → letter`), transitioning via `motion`'s `AnimatePresence` for smooth cross-fades between steps. Each screen is a self-contained component that receives only the props it needs (e.g. the recipient's name) and calls a callback (`onStart`, `onWishCompleted`, `onGiftOpened`, `onReplay`) to advance the flow, and there is no global routing library involved, since the experience is intentionally linear and single-page.
+`App.tsx` holds `currentStep` (`cover → wish → gift → letter`), `letterContent` (initialized by `getInitialLetterContent()`), `isPersonalizeOpen`, `isMusicPlaying`, and `isMuted`. Transitions run through `motion`'s `AnimatePresence` (`mode="wait"`), while `FloatingDecorations` raises particle density from `'normal'` to `'high'` on the final Letter screen.
 
 ### Candle-Blow Detection
-The `BlowDetector` class in `utils/microphone.ts` requests microphone access via `navigator.mediaDevices.getUserMedia`, pipes the resulting audio stream into a Web Audio `AnalyserNode`, and continuously samples the frequency/volume data on each animation frame. A sustained volume spike above a calibrated threshold, held for a short duration, is interpreted as a "blow" and triggers the candle-out animation. If microphone access is denied, unsupported, or simply not used, the screen still offers a manual tap/click button, so the experience is never blocked.
+The `BlowDetector` class in `utils/microphone.ts` requests raw microphone audio (`echoCancellation`, `noiseSuppression`, and `autoGainControl` disabled), pipes it into a Web Audio `AnalyserNode` (`fftSize = 512`), and averages low-to-mid frequency bins (`2..19`). Once `avgLowEnergy > 85` holds for `4` consecutive animation frames, it fires `onBlowDetected()`, stops all tracks, plays the blow SFX, triggers mobile vibration when supported, fires a sparkle burst, and auto-advances after `2.8s`. A manual tap fallback is always available.
 
 ### Ambient Music Without an External API
-Rather than shipping an audio file or calling an AI music-generation service, `utils/soundEngine.ts` defines a small hand-written synthesizer, a 4-measure warm pentatonic arpeggio progression (encoded as arrays of frequencies) is played back through chained `OscillatorNode`/`GainNode` graphs on a loop, with independent gain control for music versus sound effects (button pops, confetti pops, etc.), and a master mute switch.
+`utils/soundEngine.ts` synthesizes a looping 4-measure music-box arpeggio (C major / G / Am / F) using Web Audio `OscillatorNode` and separate `musicGain`, `sfxGain`, and `masterGain` nodes, letting music playback and global mute operate independently.
 
 ### Letter Read-Aloud
-`utils/ttsEngine.ts` wraps the browser's native `SpeechSynthesis` API. Rather than feeding it whole paragraphs (which can trigger a known Chrome bug where `resume()` silently does nothing after a long pause), the letter text is split into short, natural phrase-level segments of roughly 4 to 8 words each. This lets playback pause and resume precisely from the current phrase, rather than restarting an entire paragraph, and keeps the read-aloud experience smooth across browsers.
+`utils/ttsEngine.ts` splits `Dear [Name]`, every paragraph, and the closing signature into bite-sized 4–8 word segments so pause/resume continues in place instead of hitting Chrome's silent `speechSynthesis.resume()` bug. Active segment updates automatically reveal the corresponding paragraph on screen inside `ScreenLetter.tsx`.
 
 ### Personalization Without a Backend
-There are two layers of personalization, both fully client-side.
-1. **Build-time defaults**, `src/config/birthdayConfig.ts` holds the default recipient name, sender name/signature, and letter paragraphs, which can be overridden at build time via environment variables (`VITE_BIRTHDAY_RECIPIENT_NAME`, `VITE_BIRTHDAY_SENDER_NAME`, `VITE_BIRTHDAY_MESSAGE`, etc.), useful when deploying a dedicated instance for one specific recipient.
-2. **Share-time personalization**, the in-app `PersonalizeModal` lets a sender fill in a recipient name and signature, then generates a shareable URL with those values encoded as query parameters (e.g. `?to=Alex&from=With%20love`). `src/data/letterData.ts` reads these parameters on load (falling back to the environment/config defaults if absent), so a single deployed instance of the app can generate many different personalized links without any redeploy or backend storage.
+Two fully client-side layers feed `getInitialLetterContent()` in `src/data/letterData.ts`:
+1. **Build-time defaults:** `src/config/birthdayConfig.ts` defines the base copy, optionally overridden by `VITE_BIRTHDAY_*` environment variables.
+2. **In-app & share-time overrides:** Clicking **Personalize** in `HeaderControls` opens `PersonalizeModal`, updates live React state, and syncs `?to=...&from=...` in the browser URL via `window.history.replaceState`. URL parameters always take precedence on initial load.
 
 ---
 
@@ -232,7 +310,7 @@ The first generated build was tested directly, and a number of follow-up prompts
 Once the build was stable, it was deployed to **Vercel** as a static site, taking advantage of the fact that the app has no backend or database dependency, resulting in the live version at **https://wishbox-birthday-card.vercel.app/**.
 
 ### 7. Testing the Live App and Fact-Checking the Documentation
-Once deployed, the live app itself was tested directly, going through the full cover, wish, gift, and letter sequence to confirm it behaved and looked as intended. Separately, when it came time to write this documentation, the exported source code was checked to make sure the write-up matched what was actually implemented rather than just the original prompt. This turned up a few real discrepancies worth correcting, the background music turned out to be a hand-written Web Audio API synthesizer rather than an AI-generated track, the letter's read-aloud used the browser's native Web Speech API rather than a Gemini speech model, and a `PersonalizeModal` component existed in the code but was never actually wired up to a visible button in the app. Each of these was corrected in the documentation rather than left as an inaccurate claim.
+Once deployed, the live app itself was tested directly, going through the full cover, wish, gift, and letter sequence to confirm it behaved and looked as intended. Separately, when reviewing the exported source code for this documentation, several real details stood out: the background music is a hand-written Web Audio API synthesizer rather than an AI-generated track, the letter's read-aloud uses the browser's native Web Speech API (`SpeechSynthesis`) rather than a Gemini speech model, and `PersonalizeModal` is wired directly into `HeaderControls` (`#btn-open-personalize`) to update live state and sync `?to=` / `?from=` via `history.replaceState`.
 
 ### 8. Documentation and GitHub Setup
 Finally, the repository was set up on GitHub with a name, description, and topic tags chosen to accurately reflect the finished app's real tech stack and feature set (updated after the code review in step 7, not just the original plan), and this README was written to document the tech stack, project structure, inner workings of each major feature, and this development process itself, for anyone (including a future version of myself) looking back at how the project was actually built.
